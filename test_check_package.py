@@ -1,0 +1,67 @@
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+import unittest
+from check_package import findings
+
+
+class PackTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.archive = Path(temp.name) / "fixture.tgz"
+
+    def pack(self, *entries):
+        with tarfile.open(self.archive, "w:gz") as archive:
+            for parts in entries:
+                name, body, *kind = parts
+                entry = tarfile.TarInfo(name)
+                entry.type = kind[0] if kind else tarfile.REGTYPE
+                entry.size = len(body)
+                archive.addfile(entry, io.BytesIO(body))
+
+    def test_three_generated_files_pass(self):
+        names = ["dist/query.js", "dist/settings.js", "dist/coach.js"]
+        self.pack(*[("package/" + n, b"export {};") for n in names])
+        self.assertEqual(findings(self.archive, names), {})
+
+    def test_manifest_and_sourcemap_do_not_count(self):
+        self.pack(("package/package.json", b"{}"),
+                  ("package/dist/coach.js.map", b"{}"), ("dist/coach.js", b"ok"))
+        self.assertEqual(findings(self.archive, ["dist/coach.js"]),
+                         {"dist/coach.js": "missing"})
+
+    def test_empty(self):
+        self.pack(("package/a.js", b""))
+        self.assertEqual(findings(self.archive, ["a.js"]), {"a.js": "empty"})
+
+    def test_duplicate(self):
+        self.pack(("package/a.js", b"a"), ("package/a.js", b"b"))
+        self.assertEqual(findings(self.archive, ["a.js"]), {"a.js": "duplicate"})
+
+    def test_symlink_and_directory_are_not_files(self):
+        self.pack(("package/a.js", b"", tarfile.SYMTYPE),
+                  ("package/b.js", b"", tarfile.DIRTYPE))
+        self.assertEqual(findings(self.archive, ["a.js", "b.js"]),
+                         {"a.js": "not_regular", "b.js": "not_regular"})
+
+    def test_invalid_path(self):
+        with self.assertRaises(ValueError):
+            findings(self.archive, ["../a.js"])
+
+    def test_cli_exit_for_missing_and_invalid_tarball(self):
+        self.pack()
+        cmd = [sys.executable, str(Path(__file__).with_name("check_package.py")),
+               str(self.archive), "a.js"]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn('"a.js": "missing"', proc.stdout)
+        self.archive.write_bytes(b"not a tarball")
+        self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
