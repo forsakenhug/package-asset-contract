@@ -50,3 +50,21 @@ Required wheel members are exact paths from the archive root (no --root):
 A reference in RECORD or a similarly named source-tree path is not enough.
 This checks central-directory entries, not integrity or installation. Pair it
 with an isolated install and a resource-load test from outside the checkout.
+
+### Smoke-test an installed npm executable
+
+After building, run **npm pack** in your trusted source checkout (no publish).
+Then run the artifact from a fresh temporary installation:
+
+    bash npm-bin-smoke.sh ./my-cli-1.2.3.tgz my-cli 1.2.3 list
+
+This runs the installed .bin entry from outside the checkout and checks help,
+a named subcommand's help, exact version, and rejection of an invalid command.
+Install is local/offline with lifecycle scripts disabled; a package that needs
+uncached dependencies or install scripts will not pass in this empty cache.
+Run only trusted packages: the executable itself is not sandboxed. Git Bash on
+Windows exercises the npm shim, not the kernel's POSIX shebang handling. Run the
+same check on your release CI platform. The script is separate from the
+read-only archive inventory above.
+
+Fixture test: bash test-npm-bin-smoke.sh (good artifact, wrong version, duplicate shebang).
