@@ -22,4 +22,21 @@ a synthetic tarball with the corresponding regular files passes.
 python check_package.py den-0.4.127.tgz src/ui/server/public/islands/query.js src/ui/server/public/islands/settings.js src/ui/server/public/islands/coach.js
 ```
 
+### Rust crates and source distributions
+
+Use the actual top-level folder name inside the compressed release archive.
+For example, `cargo package` produces a gzip-compressed `.crate` with a
+versioned root:
+
+```sh
+python check_package.py --root iresiphi-0.1.0 iresiphi-0.1.0.crate docs/quickstart.md docs/authoring.md
+```
+
+The same option works for a gzip-compressed source distribution with a known
+top-level folder. Pass each required file explicitly; this is not a README link
+crawler, a glob matcher, or proof the packaged tests run. It checks the bytes
+of the distributed archive, not the source tree. The default remains npm's
+`package/` prefix. The tests include a synthetic missing-docs crate based on
+[the packaging failure class](https://github.com/andrew3stedall/iresiphi/issues/280).
+
 Tests: `python -m unittest -v`.

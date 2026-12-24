@@ -63,5 +63,31 @@ class PackTests(unittest.TestCase):
         self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
 
 
+    def test_versioned_root_passes_for_required_docs(self):
+        name = "docs/quickstart.md"
+        self.pack(("iresiphi-0.1.0/" + name, b"# Quickstart"))
+        self.assertEqual(findings(self.archive, [name], root="iresiphi-0.1.0"), {})
+
+    def test_other_roots_do_not_supply_required_docs(self):
+        name = "docs/quickstart.md"
+        self.pack(("iresiphi-0.1.0/README.md", b"# Project"),
+                  ("iresiphi-0.2.0/" + name, b"# Wrong release"))
+        self.assertEqual(findings(self.archive, [name], root="iresiphi-0.1.0"),
+                         {name: "missing"})
+
+    def test_invalid_archive_roots(self):
+        for root in ("", ".", "..", "two/parts", "two" + chr(92) + "parts"):
+            with self.subTest(root=root), self.assertRaises(ValueError):
+                findings(self.archive, ["README.md"], root=root)
+
+    def test_cli_explicit_root_and_default_do_not_mix(self):
+        self.pack(("app-1.0.0/docs/setup.md", b"# Setup"))
+        cmd = [sys.executable, str(Path(__file__).with_name("check_package.py"))]
+        args = [str(self.archive), "docs/setup.md"]
+        self.assertEqual(subprocess.run(cmd + args, capture_output=True).returncode, 1)
+        self.assertEqual(subprocess.run(cmd + ["--root", "app-1.0.0"] + args,
+                                        capture_output=True).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
