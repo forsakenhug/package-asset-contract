@@ -40,3 +40,13 @@ of the distributed archive, not the source tree. The default remains npm's
 [the packaging failure class](https://github.com/andrew3stedall/iresiphi/issues/280).
 
 Tests: `python -m unittest -v`.
+
+### Python wheels
+
+Required wheel members are exact paths from the archive root (no --root):
+
+    python check_package.py my_project-1.0-py3-none-any.whl my_project/mapping/seed_registry.json
+
+A reference in RECORD or a similarly named source-tree path is not enough.
+This checks central-directory entries, not integrity or installation. Pair it
+with an isolated install and a resource-load test from outside the checkout.

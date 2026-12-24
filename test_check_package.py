@@ -1,10 +1,12 @@
 import io
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 from check_package import findings
 
 
@@ -87,6 +89,47 @@ class PackTests(unittest.TestCase):
         self.assertEqual(subprocess.run(cmd + args, capture_output=True).returncode, 1)
         self.assertEqual(subprocess.run(cmd + ["--root", "app-1.0.0"] + args,
                                         capture_output=True).returncode, 0)
+
+    def test_wheel_requires_exact_installed_path(self):
+        self.archive = self.archive.with_suffix(".whl")
+        name = "sample/mapping/seed_registry.json"
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr("project-src/" + name, "{}")
+            archive.writestr("sample-1.0.dist-info/RECORD", name)
+        self.assertEqual(findings(self.archive, [name]), {name: "missing"})
+        with zipfile.ZipFile(self.archive, "a") as archive:
+            archive.writestr(name, "{}")
+        self.assertEqual(findings(self.archive, [name]), {})
+        with self.assertRaises(ValueError):
+            findings(self.archive, [name], root="project-src")
+
+    def test_wheel_nonregular_and_empty(self):
+        self.archive = self.archive.with_suffix(".whl")
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            entry = zipfile.ZipInfo("sample/link.json")
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(entry, "target.json")
+            archive.writestr("sample/folder/", "")
+            archive.writestr("sample/empty.json", "")
+        names = ["sample/link.json", "sample/folder", "sample/empty.json"]
+        self.assertEqual(findings(self.archive, names), {
+            names[0]: "not_regular", names[1]: "not_regular", names[2]: "empty"})
+
+    def test_wheel_duplicate_and_cli_unreadable(self):
+        self.archive = self.archive.with_suffix(".whl")
+        name = "sample/data.json"
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr(name, "{}")
+            with self.assertWarns(UserWarning):
+                archive.writestr(name, "{}")
+        cmd = [sys.executable, str(Path(__file__).with_name("check_package.py")),
+               str(self.archive), name]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('"duplicate"', result.stdout)
+        self.archive.write_bytes(b"not a ZIP")
+        self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
 
 
 if __name__ == "__main__":

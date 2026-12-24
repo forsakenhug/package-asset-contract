@@ -1,11 +1,18 @@
-"""Check required files in a package tarball without extracting or running it."""
+"""Check required files in a package archive without extracting or running it."""
 import argparse
 import json
+import stat
 import tarfile
+import zipfile
+from pathlib import Path
 from collections import defaultdict
 
 
-def findings(source, paths, *, root="package"):
+def findings(source, paths, *, root=None):
+    wheel = Path(source).suffix.lower() == '.whl'
+    if wheel and root is not None:
+        raise ValueError('a wheel uses exact paths from archive root; omit --root')
+    root = 'package' if root is None else root
     if root in ("", ".", "..") or "/" in root or "\\" in root:
         raise ValueError("expected one archive root directory name")
     wanted = set(paths)
@@ -15,11 +22,21 @@ def findings(source, paths, *, root="package"):
     ):
         raise ValueError("expected package-relative POSIX file paths")
     found = defaultdict(list)
-    with tarfile.open(source, "r|gz") as archive:
-        for entry in archive:
-            prefix, sep, name = entry.name.partition("/")
-            if prefix == root and sep and name in wanted:
-                found[name].append((entry.isfile(), entry.size))
+    if wheel:
+        with zipfile.ZipFile(source) as archive:
+            for entry in archive.infolist():
+                name = entry.orig_filename.removesuffix("/")
+                if name in wanted:
+                    unix_type = stat.S_IFMT(entry.external_attr >> 16) if entry.create_system == 3 else 0
+                    regular = (not entry.is_dir() and not (entry.external_attr & 0x10)
+                               and unix_type in (0, stat.S_IFREG))
+                    found[name].append((regular, entry.file_size))
+    else:
+        with tarfile.open(source, "r|gz") as archive:
+            for entry in archive:
+                prefix, sep, name = entry.name.partition("/")
+                if prefix == root and sep and name in wanted:
+                    found[name].append((entry.isfile(), entry.size))
     errors = {}
     for name in sorted(wanted):
         matches = found[name]
@@ -36,13 +53,13 @@ def findings(source, paths, *, root="package"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", default="package", help="archive root directory (default: package)")
+    parser.add_argument("--root", help="tarball root directory (default: package); omit for wheels")
     parser.add_argument("archive")
     parser.add_argument("path", nargs="+", help="exact path, inside archive root")
     args = parser.parse_args()
     try:
         errors = findings(args.archive, args.path, root=args.root)
-    except (OSError, EOFError, tarfile.TarError, ValueError) as exc:
+    except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile, ValueError) as exc:
         parser.exit(2, f"cannot check package: {exc}\n")
     print(json.dumps({"passed": not errors, "findings": errors}, indent=2))
     return int(bool(errors))
