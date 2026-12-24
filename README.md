@@ -68,3 +68,24 @@ same check on your release CI platform. The script is separate from the
 read-only archive inventory above.
 
 Fixture test: bash test-npm-bin-smoke.sh (good artifact, wrong version, duplicate shebang).
+
+### Verify a Windows helper resolver on Unicode paths
+
+```js
+import { windowsPathSmoke } from "./windows-path-smoke.mjs";
+
+const results = await windowsPathSmoke(({executable, directories}) =>
+  myTrustedResolver(executable, directories));
+if (results.some(result => !result.pass)) throw new Error(JSON.stringify(results));
+```
+
+Use a resolver that returns the full selected path, preserving the supplied
+spelling. The fixture makes temporary marker files under ASCII, accented
+and CJK directories and passes the resolver an explicit search list. It
+writes no system PATH settings and never executes the marker. If the temp
+root itself is non-ASCII or contains spaces, supply a disposable ASCII,
+space-free root for a clean control. Use only trusted resolver code.
+
+Run `node --test windows-path-smoke.test.mjs`. The negative controls simulate
+a CP850 `é` byte decoded as UTF-8 and a path split at spaces; they do not run
+`where.exe`, install Go, or test an actual upgrade.
